@@ -1,0 +1,815 @@
+{% extends "base.html" %}
+
+{% block title %}{{ get_translation('chatbot_title', current_language) }} - Maternal Food Recommendation AI{% endblock %}
+
+{% block extra_css %}
+<style>
+    #chat-container {
+        height: 580px;
+        overflow-y: auto;
+        border-radius: 16px;
+        padding: 1.5rem;
+        background: linear-gradient(to bottom, var(--gray-50) 0%, #ffffff 100%);
+        box-shadow: inset 0 2px 8px rgba(0,0,0,0.05);
+        scroll-behavior: smooth;
+    }
+
+    .message {
+        margin-bottom: 1.5rem;
+        padding: 1rem 1.25rem;
+        border-radius: 16px;
+        max-width: 92%;
+        animation: fadeIn 0.35s ease-out;
+    }
+
+    @keyframes fadeIn {
+        from { opacity: 0; transform: translateY(10px); }
+        to { opacity: 1; transform: translateY(0); }
+    }
+
+    .user-message {
+        background: var(--gradient-primary);
+        color: white;
+        margin-left: auto;
+        text-align: left;
+        box-shadow: var(--shadow-md);
+    }
+
+    .bot-message {
+        background: rgba(255,255,255,0.95);
+        backdrop-filter: blur(10px);
+        border-left: 4px solid var(--accent-emerald);
+        box-shadow: var(--shadow-sm);
+    }
+
+    .bot-message.domain-restriction {
+        border-left-color: #f59e0b;
+        background-color: #fffbf0;
+    }
+
+    .bot-message.awaiting-followup {
+        border-left-color: var(--accent-teal);
+        background-color: rgba(6,182,212,0.05);
+    }
+
+    .bot-message strong {
+        color: var(--accent-emerald);
+    }
+
+    .bot-message p {
+        margin-bottom: 0.5rem;
+        line-height: 1.6;
+    }
+
+    .bot-message ul, .bot-message ol {
+        margin: 0.5rem 0;
+        padding-left: 1.5rem;
+    }
+
+    .bot-message li {
+        margin-bottom: 0.35rem;
+    }
+
+    .dos-section, .donts-section {
+        border-radius: 10px;
+        padding: 0.75rem 1rem;
+        margin-bottom: 0.75rem;
+    }
+
+    .dos-section {
+        background: rgba(16,185,129,0.07);
+        border-left: 3px solid var(--accent-emerald);
+    }
+
+    .donts-section {
+        background: rgba(239,68,68,0.07);
+        border-left: 3px solid var(--accent-rose);
+    }
+
+    .suggestion-btn {
+        margin: 0.3rem;
+        white-space: normal;
+        text-align: left;
+        font-size: 0.88rem;
+        padding: 0.55rem 0.85rem;
+        transition: all 0.2s ease;
+        border-radius: 10px !important;
+        border-color: var(--accent-emerald) !important;
+        color: var(--accent-emerald) !important;
+    }
+
+    .suggestion-btn:hover {
+        background-color: rgba(16,185,129,0.1) !important;
+        transform: translateX(4px);
+        color: var(--accent-emerald) !important;
+    }
+
+    .loading-dots::after {
+        content: '.';
+        animation: dots 1.5s steps(4, end) infinite;
+    }
+
+    @keyframes dots {
+        0%, 20% { content: '.'; }
+        40% { content: '..'; }
+        60%, 100% { content: '...'; }
+    }
+
+    .section-header {
+        color: var(--accent-emerald);
+        font-weight: 700;
+        margin-top: 0.8rem;
+        margin-bottom: 0.4rem;
+        font-size: 0.95rem;
+    }
+
+    .emoji-icon {
+        margin-right: 0.3rem;
+    }
+
+    #suggestions-container {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 0.4rem;
+    }
+
+    .history-item {
+        padding: 0.75rem;
+        border-left: 3px solid var(--primary-purple);
+        border-bottom: 1px solid var(--gray-200);
+        cursor: pointer;
+        transition: background 0.2s ease;
+        border-radius: 0 8px 8px 0;
+    }
+
+    .history-item:hover {
+        background: var(--gray-50);
+    }
+
+    .history-item p {
+        font-size: 0.88rem;
+        margin-bottom: 0.25rem;
+        color: var(--gray-700);
+    }
+
+    .history-item small {
+        color: var(--gray-400);
+        font-size: 0.78rem;
+    }
+
+    .thinking-indicator {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+    }
+
+    .thinking-dots {
+        display: flex;
+        gap: 0.3rem;
+    }
+
+    .dot {
+        width: 6px;
+        height: 6px;
+        background: var(--accent-emerald);
+        border-radius: 50%;
+        animation: bounce 1.4s infinite;
+    }
+
+    .dot:nth-child(2) { animation-delay: 0.2s; }
+    .dot:nth-child(3) { animation-delay: 0.4s; }
+
+    @keyframes bounce {
+        0%, 80%, 100% { opacity: 0.5; transform: translateY(0); }
+        40% { opacity: 1; transform: translateY(-8px); }
+    }
+
+    /* Feedback bar */
+    .feedback-bar {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        margin-top: 0.75rem;
+        padding-top: 0.6rem;
+        border-top: 1px solid var(--gray-200);
+        flex-wrap: wrap;
+    }
+
+    .feedback-bar .feedback-label {
+        font-size: 0.8rem;
+        color: var(--gray-500);
+    }
+
+    .star-rating {
+        display: inline-flex;
+        gap: 2px;
+    }
+
+    .star-btn {
+        background: none;
+        border: none;
+        font-size: 1.1rem;
+        cursor: pointer;
+        color: var(--gray-300);
+        transition: color 0.15s, transform 0.1s;
+        padding: 0 2px;
+        line-height: 1;
+    }
+
+    .star-btn:hover,
+    .star-btn.active {
+        color: #fbbf24;
+        transform: scale(1.2);
+    }
+
+    .star-btn.rated {
+        color: #fbbf24;
+    }
+
+    .regenerate-btn {
+        font-size: 0.78rem;
+        padding: 0.25rem 0.6rem;
+        border-radius: 20px;
+        margin-left: auto;
+    }
+
+    .feedback-thanks {
+        font-size: 0.78rem;
+        color: var(--accent-emerald);
+        font-style: italic;
+    }
+
+    .language-toggle {
+        font-size: 0.8rem;
+    }
+
+    .response-meta .badge {
+        border-radius: 20px;
+        font-weight: 500;
+        text-transform: capitalize;
+    }
+
+    /* Chat card header */
+    .chat-card-header {
+        background: var(--gradient-success);
+        color: white;
+        border-radius: 12px 12px 0 0;
+        padding: 0.75rem 1.25rem;
+        font-weight: 600;
+    }
+
+    /* Input area */
+    .chat-input-card {
+        border-radius: 0 0 16px 16px !important;
+        border-top: 1px solid var(--gray-200) !important;
+    }
+
+    #question-input:focus {
+        border-color: var(--accent-emerald);
+        box-shadow: 0 0 0 3px rgba(16,185,129,0.15);
+    }
+
+    .btn-send {
+        background: var(--gradient-success);
+        border: none;
+        border-radius: 0 12px 12px 0 !important;
+        padding: 0.75rem 1.25rem;
+        color: white;
+        transition: opacity 0.2s;
+    }
+
+    .btn-send:hover {
+        opacity: 0.9;
+        color: white;
+    }
+
+    @media (max-width: 768px) {
+        #chat-container { height: 420px; }
+    }
+</style>
+{% endblock %}
+
+
+{% block content %}
+<div class="container py-4">
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="card border-0 shadow-lg animate__animated animate__fadeIn"
+                 style="background: var(--gradient-primary); color: white; border-radius: 20px; overflow: hidden;">
+                <div class="card-body py-4 d-flex justify-content-between align-items-center flex-wrap gap-3">
+                    <div>
+                        <h1 class="mb-2" style="font-family: 'Playfair Display', serif;">
+                            <i class="fas fa-robot me-2"></i> {{ get_translation('chatbot_title', current_language) }}
+                        </h1>
+                        <p class="lead mb-0" style="opacity: 0.9;">
+                            <i class="fas fa-baby me-1"></i> {{ get_translation('chatbot_subtitle', current_language) }}
+                        </p>
+                    </div>
+                    <!-- Trimester + Language toggle -->
+                    <div class="d-flex align-items-center gap-3 flex-wrap">
+                        <div class="d-flex align-items-center gap-2">
+                            <label class="text-white-50 small mb-0" for="trimester-select">
+                                <i class="fas fa-baby-carriage me-1"></i>Trimester:
+                            </label>
+                            <select id="trimester-select" class="form-select form-select-sm" style="width: auto; background: rgba(255,255,255,0.15); color: white; border: 1px solid rgba(255,255,255,0.3);">
+                                <option value="" style="color:#333;">Auto</option>
+                                <option value="1" {% if current_user.current_trimester == 1 %}selected{% endif %} style="color:#333;">T1</option>
+                                <option value="2" {% if current_user.current_trimester == 2 %}selected{% endif %} style="color:#333;">T2</option>
+                                <option value="3" {% if current_user.current_trimester == 3 %}selected{% endif %} style="color:#333;">T3</option>
+                            </select>
+                        </div>
+                        <div class="d-flex align-items-center gap-2">
+                            <label class="text-white-50 small mb-0" for="language-select">
+                                <i class="fas fa-globe me-1"></i>Language:
+                            </label>
+                            <select id="language-select" class="form-select form-select-sm language-toggle" style="width: auto; background: rgba(255,255,255,0.15); color: white; border: 1px solid rgba(255,255,255,0.3);">
+                                <option value="en" selected style="color:#333;">English</option>
+                                <option value="te" style="color:#333;">తెలుగు (Telugu)</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row">
+        <div class="col-lg-8 mb-4">
+            <!-- Chat Container -->
+            <div class="card border-0 shadow-md mb-3" style="border-radius: 16px; overflow: hidden;">
+                <div class="chat-card-header d-flex align-items-center gap-2">
+                    <i class="fas fa-comments"></i>
+                    <span>{{ get_translation('chatbot_title', current_language) }}</span>
+                </div>
+                <div id="chat-container">
+                    <div class="message bot-message">
+                        <strong><i class="fas fa-robot emoji-icon"></i>{{ get_translation('chatbot_bot', current_language) }}</strong>
+                        <p class="mb-0 mt-1">
+                            👋 {{ get_translation('chatbot_greeting', current_language).format(name=current_user.full_name) }}
+                        </p>
+                        <p class="mb-0">
+                            {{ get_translation('chatbot_can_help', current_language) }}
+                        </p>
+                        <ul class="mb-0 mt-1" style="font-size: 0.92rem;">
+                            <li>{{ get_translation('chatbot_food_safety', current_language) }}</li>
+                            <li>{{ get_translation('chatbot_health_benefits', current_language) }}</li>
+                            <li>{{ get_translation('chatbot_nutrition_info', current_language) }}</li>
+                            <li>{{ get_translation('chatbot_cooking_tips', current_language) }}</li>
+                            <li>{{ get_translation('chatbot_portion_sizes', current_language) }}</li>
+                            <li>{{ get_translation('chatbot_precautions', current_language) }}</li>
+                            <li>{{ get_translation('chatbot_manage_conditions', current_language) }}</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Input Area -->
+            <div class="card border-0 shadow-sm chat-input-card" style="border-radius: 16px !important;">
+                <div class="card-body py-3">
+                    <div class="input-group mb-2">
+                        <input
+                            type="text"
+                            id="question-input"
+                            class="form-control form-control-lg"
+                            placeholder="{{ get_translation('chatbot_placeholder', current_language) }}"
+                            onkeypress="handleKeyPress(event)"
+                            autocomplete="off"
+                            style="border-radius: 12px 0 0 12px; border-color: var(--gray-300);"
+                        >
+                        <button class="btn btn-send" onclick="sendQuestion()" title="{{ get_translation('send', current_language) }}">
+                            <i class="fas fa-paper-plane"></i>
+                        </button>
+                    </div>
+                    <small class="text-muted">
+                        <i class="fas fa-lightbulb text-warning me-1"></i> {{ get_translation('chatbot_hint', current_language) }}
+                    </small>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-4">
+            <!-- Suggested Questions -->
+            <div class="card border-0 shadow-sm mb-3 animate__animated animate__fadeInRight" style="border-radius: 16px; overflow: hidden;">
+                <div class="card-header text-white d-flex align-items-center gap-2" style="background: var(--gradient-success); border-radius: 0;">
+                    <i class="fas fa-magic"></i>
+                    <span>{{ get_translation('chatbot_popular_questions', current_language) }}</span>
+                </div>
+                <div class="card-body p-2" id="suggestions-container">
+                    <div class="text-center py-3">
+                        <div class="spinner-border spinner-border-sm text-success" role="status">
+                            <span class="visually-hidden">Loading...</span>
+                        </div>
+                        <p class="text-muted small mt-2">{{ get_translation('chatbot_loading_suggestions', current_language) }}</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Recent Questions -->
+            <div class="card border-0 shadow-sm animate__animated animate__fadeInRight animate__delay-1s" style="border-radius: 16px; overflow: hidden;">
+                <div class="card-header text-white d-flex align-items-center gap-2" style="background: var(--gradient-secondary); border-radius: 0;">
+                    <i class="fas fa-history"></i>
+                    <span>{{ get_translation('chatbot_recent_questions', current_language) }}</span>
+                </div>
+                <div class="card-body p-2" id="history-container" style="max-height: 350px; overflow-y: auto;">
+                    <p class="text-muted small mb-0 p-2">{{ get_translation('chatbot_no_recent', current_language) }}</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    // -----------------------------------------------------------------------
+    // State
+    // -----------------------------------------------------------------------
+    let messageHistory = [];
+    let selectedLanguage = 'en';
+    let selectedTrimester = '{{ current_user.current_trimester or "" }}';
+
+    // -----------------------------------------------------------------------
+    // Initialisation
+    // -----------------------------------------------------------------------
+    document.addEventListener('DOMContentLoaded', function () {
+        loadSuggestions();
+        loadHistory();
+        document.getElementById('question-input').focus();
+
+        document.getElementById('language-select').addEventListener('change', function () {
+            selectedLanguage = this.value;
+        });
+
+        document.getElementById('trimester-select').addEventListener('change', function () {
+            selectedTrimester = this.value;
+            loadSuggestions();
+        });
+    });
+
+    // -----------------------------------------------------------------------
+    // Suggestions & History
+    // -----------------------------------------------------------------------
+    function loadSuggestions() {
+        fetch('/chatbot/api/suggestions')
+            .then(r => r.json())
+            .then(data => {
+                const container = document.getElementById('suggestions-container');
+                if (data.success && data.suggestions && data.suggestions.length > 0) {
+                    container.innerHTML = '';
+                    data.suggestions.forEach(suggestion => {
+                        const btn = document.createElement('button');
+                        btn.className = 'btn btn-outline-success btn-sm suggestion-btn w-100';
+                        btn.innerHTML = `<span class="emoji-icon">❓</span>${escapeHtml(suggestion)}`;
+                        btn.onclick = () => askSuggestion(suggestion);
+                        btn.title = 'Click to ask';
+                        container.appendChild(btn);
+                    });
+                } else {
+                    container.innerHTML = '<p class="text-muted small">{{ get_translation("chatbot_no_suggestions", current_language) }}</p>';
+                }
+            })
+            .catch(() => {
+                document.getElementById('suggestions-container').innerHTML =
+                    '<p class="text-muted small">{{ get_translation("chatbot_no_suggestions", current_language) }}</p>';
+            });
+    }
+
+    function loadHistory() {
+        fetch('/chatbot/api/history?limit=8')
+            .then(r => r.json())
+            .then(data => {
+                const container = document.getElementById('history-container');
+                if (data.success && data.history && data.history.length > 0) {
+                    container.innerHTML = '';
+                    data.history.forEach(item => {
+                        const div = document.createElement('div');
+                        div.className = 'history-item';
+                        div.innerHTML = `
+                            <p class="mb-0"><strong>${item.question}</strong></p>
+                            <small>${new Date(item.timestamp).toLocaleDateString()}</small>
+`;                      div.onclick = () => askSuggestion(item.question);
+                        container.appendChild(div);
+                    });
+                } else {
+                    container.innerHTML = '<p class="text-muted small">{{ get_translation("chatbot_no_recent", current_language) }}</p>';
+                }
+            })
+            .catch(() => {});
+    }
+
+    function askSuggestion(question) {
+        document.getElementById('question-input').value = question;
+        sendQuestion();
+    }
+
+    function handleKeyPress(event) {
+        if (event.key === 'Enter' && !event.shiftKey) {
+            event.preventDefault();
+            sendQuestion();
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Send question
+    // -----------------------------------------------------------------------
+    function sendQuestion() {
+        const input = document.getElementById('question-input');
+        const question = input.value.trim();
+        if (!question) { input.focus(); return; }
+
+        addMessage('user', question);
+        messageHistory.push(question);
+        input.value = '';
+        input.focus();
+
+        const loadingId = addMessage('bot', '<div class="thinking-indicator"><span>🤔 Analyzing your question…</span><div class="thinking-dots"><div class="dot"></div><div class="dot"></div><div class="dot"></div></div></div>');
+
+        const payload = { question: question, language: selectedLanguage };
+        if (selectedTrimester) {
+            payload.trimester = parseInt(selectedTrimester);
+        }
+
+        fetch('/chatbot/api/ask', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+        })
+        .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+        .then(data => {
+            removeMessage(loadingId);
+            if (data.success) {
+                handleBotResponse(data);
+                loadHistory();
+            } else {
+                const errorMsg = data.error || 'Could not get an answer. Please try rephrasing your question.';
+                addMessage('bot', `<span class="text-danger"><strong>⚠️ Error:</strong> ${escapeHtml(errorMsg)}</span>`);
+            }
+        })
+        .catch(err => {
+            removeMessage(loadingId);
+            console.error('Error:', err);
+            addMessage('bot', '<span class="text-danger"><strong>⚠️ Error:</strong> Something went wrong. Please try again.</span>');
+        });
+    }
+
+    // -----------------------------------------------------------------------
+    // Handle bot response (with domain restriction + awaiting followup states)
+    // -----------------------------------------------------------------------
+    function handleBotResponse(data) {
+        // Show query reflection (bot understood the question)
+        if (data.query_reflection) {
+            const reflBox = `<div style="background:rgba(6,182,212,0.08);border-left:4px solid var(--accent-teal);padding:0.65rem 0.75rem;margin-bottom:0.8rem;border-radius:8px;">
+                <small style="color:#0c5460;"><strong>👁️ I understand:</strong> ${escapeHtml(data.query_reflection)}</small>
+            </div>`;
+            addMessage('bot', reflBox);
+        }
+
+        // Determine message style
+        let extraClass = '';
+        if (data.source === 'domain_restriction') extraClass = 'domain-restriction';
+        else if (data.awaiting_followup) extraClass = 'awaiting-followup';
+
+        // Build Do's section
+        let dosHtml = '';
+        if (data.dos && data.dos.length > 0) {
+            const items = data.dos.map(d => `<li><i class="fas fa-check-circle text-success me-2"></i>${escapeHtml(d)}</li>`).join('');
+            dosHtml = `<div class="dos-section mb-2"><strong class="text-success"><i class="fas fa-thumbs-up me-1"></i>Do's:</strong><ul class="mt-1 mb-0 ps-3">${items}</ul></div>`;
+        }
+
+        // Build Don'ts section
+        let dontsHtml = '';
+        if (data.donts && data.donts.length > 0) {
+            const items = data.donts.map(d => `<li><i class="fas fa-times-circle text-danger me-2"></i>${escapeHtml(d)}</li>`).join('');
+            dontsHtml = `<div class="donts-section mb-2"><strong class="text-danger"><i class="fas fa-thumbs-down me-1"></i>Don'ts:</strong><ul class="mt-1 mb-0 ps-3">${items}</ul></div>`;
+        }
+
+        const formattedAnswer = formatAnswerAsHTML(data.answer);
+        const questionId = data.question_id || '';
+
+        // Source + time badge
+        let metaHtml = '';
+        if (data.source || data.response_time) {
+            const sourceLabel = data.source ? escapeHtml(data.source.replace(/_/g, ' ')) : '';
+            const timeLabel = data.response_time ? `${data.response_time}s` : '';
+            const badgeColor = data.source === 'domain_restriction' ? '#ffc107' :
+                               data.source === 'gemini' ? '#4285f4' :
+                               data.source === 'dataset' ? '#10b981' : '#6b7280';
+            metaHtml = `<div class="response-meta mt-2 d-flex gap-2 flex-wrap">
+                ${sourceLabel ? `<span class="badge" style="background:${badgeColor};font-size:0.7rem;"><i class="fas fa-database me-1"></i>${sourceLabel}</span>` : ''}
+                ${timeLabel ? `<span class="badge bg-secondary" style="font-size:0.7rem;"><i class="fas fa-clock me-1"></i>${timeLabel}</span>` : ''}
+            </div>`;
+        }
+
+        // Build feedback bar (only for real answers, not domain restriction)
+        let feedbackHtml = '';
+        if (questionId && data.source !== 'domain_restriction') {
+            feedbackHtml = buildFeedbackBar(questionId);
+        }
+
+        const fullContent = dosHtml + dontsHtml + formattedAnswer + metaHtml + feedbackHtml;
+        const msgId = addBotMessage(fullContent, extraClass);
+
+        // Activate star buttons after DOM insertion
+        if (questionId && data.source !== 'domain_restriction') {
+            activateStars(msgId, questionId);
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Feedback bar builder
+    // -----------------------------------------------------------------------
+    function buildFeedbackBar(questionId) {
+        const stars = [1,2,3,4,5].map(i =>
+            `<button class="star-btn" data-val="${i}" title="Rate ${i} star${i>1?'s':''}">★</button>`
+        ).join('');
+        return `
+        <div class="feedback-bar" id="fb-${questionId}">
+            <span class="feedback-label">Was this helpful?</span>
+            <span class="star-rating" id="stars-${questionId}">${stars}</span>
+            <button class="btn btn-outline-secondary btn-sm regenerate-btn"
+                    onclick="regenerateAnswer('${questionId}')" title="Get a different answer">
+                🔄 Try again
+            </button>
+        </div>`;
+    }
+
+    function activateStars(msgId, questionId) {
+        const starsContainer = document.getElementById(`stars-${questionId}`);
+        if (!starsContainer) return;
+
+        const buttons = starsContainer.querySelectorAll('.star-btn');
+        buttons.forEach(btn => {
+            btn.addEventListener('mouseenter', () => highlightStars(starsContainer, parseInt(btn.dataset.val)));
+            btn.addEventListener('mouseleave', () => resetStarHighlight(starsContainer));
+            btn.addEventListener('click', () => submitRating(questionId, parseInt(btn.dataset.val), starsContainer));
+        });
+    }
+
+    function highlightStars(container, val) {
+        container.querySelectorAll('.star-btn').forEach(b => {
+            b.classList.toggle('active', parseInt(b.dataset.val) <= val);
+        });
+    }
+
+    function resetStarHighlight(container) {
+        container.querySelectorAll('.star-btn').forEach(b => {
+            if (!b.classList.contains('rated')) b.classList.remove('active');
+        });
+    }
+
+    function submitRating(questionId, rating, starsContainer) {
+        // Visual feedback immediately
+        starsContainer.querySelectorAll('.star-btn').forEach(b => {
+            b.classList.toggle('rated', parseInt(b.dataset.val) <= rating);
+            b.classList.remove('active');
+            b.disabled = true;
+        });
+
+        const fbBar = document.getElementById(`fb-${questionId}`);
+        if (fbBar) {
+            const thanks = document.createElement('span');
+            thanks.className = 'feedback-thanks';
+            thanks.textContent = '✓ Thank you for your feedback!';
+            // Remove star container, keep regenerate button
+            const starsEl = document.getElementById(`stars-${questionId}`);
+            if (starsEl) starsEl.replaceWith(thanks);
+        }
+
+        // Send to API
+        fetch('/chatbot/api/feedback', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ question_id: questionId, rating: rating }),
+        }).catch(err => console.error('Feedback error:', err));
+    }
+
+    // -----------------------------------------------------------------------
+    // Regenerate answer
+    // -----------------------------------------------------------------------
+    function regenerateAnswer(questionId) {
+        const fbBar = document.getElementById(`fb-${questionId}`);
+        if (fbBar) {
+            const btn = fbBar.querySelector('.regenerate-btn');
+            if (btn) { btn.disabled = true; btn.textContent = '⏳ Getting another answer…'; }
+        }
+
+        const loadingId = addMessage('bot', '<div class="thinking-indicator"><span>🔄 Generating alternative answer…</span><div class="thinking-dots"><div class="dot"></div><div class="dot"></div><div class="dot"></div></div></div>');
+
+        fetch('/chatbot/api/regenerate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ question_id: questionId }),
+        })
+        .then(r => r.json())
+        .then(data => {
+            removeMessage(loadingId);
+            if (data.success) {
+                handleBotResponse(data);
+                // Disable old feedback bar regenerate button permanently
+                if (fbBar) fbBar.querySelector('.regenerate-btn') && (fbBar.querySelector('.regenerate-btn').style.display = 'none');
+            } else {
+                addMessage('bot', `<span class="text-warning"><strong>ℹ️ Note:</strong> ${escapeHtml(data.error || 'Could not generate an alternative answer.')}</span>`);
+                if (fbBar) {
+                    const btn = fbBar.querySelector('.regenerate-btn');
+                    if (btn) { btn.disabled = false; btn.textContent = '🔄 Try again'; }
+                }
+            }
+        })
+        .catch(err => {
+            removeMessage(loadingId);
+            console.error('Regenerate error:', err);
+            if (fbBar) {
+                const btn = fbBar.querySelector('.regenerate-btn');
+                if (btn) { btn.disabled = false; btn.textContent = '🔄 Try again'; }
+            }
+        });
+    }
+
+    // -----------------------------------------------------------------------
+    // Message helpers
+    // -----------------------------------------------------------------------
+    function addMessage(type, content) {
+        const container = document.getElementById('chat-container');
+        const div = document.createElement('div');
+        const id = 'msg-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+        div.id = id;
+        div.className = `message ${type}-message`;
+
+        if (type === 'user') {
+            div.innerHTML = `<strong>👤 {{ get_translation("chatbot_you", current_language) }}</strong><p class="mb-0">${escapeHtml(content)}</p>`;
+        } else {
+            div.innerHTML = `<strong><i class="fas fa-robot emoji-icon"></i>{{ get_translation("chatbot_bot", current_language) }}</strong><div class="mt-2">${content}</div>`;
+        }
+
+        container.appendChild(div);
+        setTimeout(() => { container.scrollTop = container.scrollHeight; }, 100);
+        return id;
+    }
+
+    function addBotMessage(content, extraClass) {
+        const container = document.getElementById('chat-container');
+        const div = document.createElement('div');
+        const id = 'msg-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+        div.id = id;
+        div.className = `message bot-message${extraClass ? ' ' + extraClass : ''}`;
+        div.innerHTML = `<strong><i class="fas fa-robot emoji-icon"></i>{{ get_translation("chatbot_bot", current_language) }}</strong><div class="mt-2">${content}</div>`;
+        container.appendChild(div);
+        setTimeout(() => { container.scrollTop = container.scrollHeight; }, 100);
+        return id;
+    }
+
+    function removeMessage(id) {
+        const el = document.getElementById(id);
+        if (el) el.remove();
+    }
+
+    // -----------------------------------------------------------------------
+    // Markdown → HTML formatter
+    // -----------------------------------------------------------------------
+    function formatAnswerAsHTML(text) {
+        if (!text) return '<em class="text-muted">No answer available.</em>';
+
+        let html = escapeHtml(text);
+
+        // Headers
+        html = html.replace(/^###\s+(.*?)$/gm, '<h5 class="section-header mt-3 mb-2">$1</h5>');
+        html = html.replace(/^##\s+(.*?)$/gm, '<h4 class="section-header mt-3 mb-2">$1</h4>');
+        html = html.replace(/^#\s+(.*?)$/gm, '<h3 class="section-header mt-3 mb-2">$1</h3>');
+
+        // Bold
+        html = html.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+
+        // Bullet lists (convert consecutive bullet lines to a <ul>)
+        html = html.replace(/((?:^[•\-\*]\s+.+\n?)+)/gm, (block) => {
+            const items = block.trim().split('\n').map(l => `<li>${l.replace(/^[•\-\*]\s+/, '')}</li>`).join('');
+            return `<ul class="mt-2 mb-2">${items}</ul>`;
+        });
+
+        // Numbered lists
+        html = html.replace(/((?:^\d+\.\s+.+\n?)+)/gm, (block) => {
+            const items = block.trim().split('\n').map(l => `<li>${l.replace(/^\d+\.\s+/, '')}</li>`).join('');
+            return `<ol class="mt-2 mb-2">${items}</ol>`;
+        });
+
+        // Inline code
+        html = html.replace(/`([^`]+)`/g, '<code style="background:#f0f0f0;padding:0.2rem 0.4rem;border-radius:3px;font-size:0.9em;">$1</code>');
+
+        // Line breaks to <br>
+        html = html.replace(/\n/g, '<br>');
+
+        // Double line-breaks to paragraphs
+        html = html.replace(/(<br>){2,}/g, '</p><p class="mt-2">');
+
+        if (!html.includes('<p>') && !html.includes('<h') && !html.includes('<ul>') && !html.includes('<ol>')) {
+            html = `<p>${html}</p>`;
+        }
+
+        return html;
+    }
+
+    function escapeHtml(text) {
+        if (typeof text !== 'string') return '';
+        return text.replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[m]));
+    }
+</script>
+{% endblock %}
